@@ -1,0 +1,574 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<title>地下水検層アシスト</title>
+<style>
+:root{
+  --bg:#0d1418; --panel:#13202610; --panel-solid:#13212a; --line:#27383f;
+  --amber:#ffb000; --cyan:#2ad6c2; --txt:#e9f1f3; --mut:#7e969e; --red:#ff5258;
+  --good:#34d399; --mono:ui-monospace,"SF Mono",Menlo,Consolas,monospace;
+  --sans:-apple-system,BlinkMacSystemFont,"Hiragino Kaku Gothic ProN","Yu Gothic",Meiryo,sans-serif;
+}
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+html,body{margin:0;background:var(--bg);color:var(--txt);font-family:var(--sans);
+  font-size:16px;line-height:1.45;overscroll-behavior:none}
+body{padding:env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left)}
+.wrap{max-width:760px;margin:0 auto;padding:14px 14px 90px}
+h1{font-size:1.05rem;letter-spacing:.04em;margin:0;font-weight:700}
+.eyebrow{font:600 .68rem/1 var(--mono);letter-spacing:.22em;color:var(--cyan);text-transform:uppercase}
+.panel{background:linear-gradient(180deg,#16252e,#10191e);border:1px solid var(--line);
+  border-radius:14px;padding:14px;margin:12px 0}
+.row{display:flex;gap:10px;align-items:center;flex-wrap:wrap}
+label{font-size:.8rem;color:var(--mut);display:block;margin:0 0 4px}
+input,select{font:500 1rem var(--sans);background:#0c151a;color:var(--txt);
+  border:1px solid var(--line);border-radius:9px;padding:10px 11px;width:100%}
+input[type=number]{font-family:var(--mono)}
+.field{flex:1;min-width:90px}
+button{font:600 .95rem var(--sans);border:none;border-radius:11px;padding:12px 16px;
+  background:#1d2e37;color:var(--txt);cursor:pointer;transition:transform .05s,filter .15s}
+button:active{transform:scale(.97)}
+button.pri{background:var(--amber);color:#1a1200}
+button.cy{background:var(--cyan);color:#04201d}
+button.gho{background:transparent;border:1px solid var(--line);color:var(--mut)}
+button.dn{background:transparent;border:1px solid #5a2226;color:var(--red)}
+button:disabled{opacity:.4}
+.hide{display:none!important}
+.note{font-size:.78rem;color:var(--mut);margin:6px 0 0}
+.kbd{font-family:var(--mono);background:#0c151a;border:1px solid var(--line);border-radius:5px;padding:1px 6px;font-size:.8rem}
+
+/* status / clock */
+.statusgrid{display:grid;grid-template-columns:1fr auto;gap:14px;align-items:center}
+.elapsed{font:700 2.6rem/1 var(--mono);letter-spacing:.02em}
+.elabel{font-size:.72rem;color:var(--mut);letter-spacing:.12em}
+.next{font-size:.82rem;color:var(--amber);margin-top:6px;min-height:1.2em}
+.ring{width:96px;height:96px;flex:0 0 auto}
+.ring text{font-family:var(--mono)}
+
+/* event chips */
+.chips{display:flex;gap:7px;flex-wrap:wrap;margin-top:4px}
+.chip{font:600 .82rem var(--mono);padding:7px 10px;border-radius:9px;border:1px solid var(--line);
+  background:#0e181d;color:var(--mut);min-width:48px;text-align:center}
+.chip.due{border-color:var(--amber);color:var(--amber);background:#241a05;animation:pulse 1s infinite}
+.chip.done{border-color:#2a4a44;color:var(--good)}
+.chip.active{outline:2px solid var(--cyan);outline-offset:1px}
+@keyframes pulse{50%{filter:brightness(1.6)}}
+
+/* measurement layout: borehole strip + grid */
+.measure{display:grid;grid-template-columns:62px 1fr;gap:10px}
+.bore{position:relative;background:#0a1216;border:1px solid var(--line);border-radius:10px;overflow:hidden}
+.bore .water{position:absolute;left:0;right:0;top:0;background:linear-gradient(180deg,#0e3a3a,#0a2528);opacity:.5}
+.bore .tick{position:absolute;left:0;right:0;border-top:1px solid #1c2c32;font:500 .58rem var(--mono);color:var(--mut);padding-left:3px}
+.bore .ptr{position:absolute;left:0;right:0;height:0;border-top:2px solid var(--amber);box-shadow:0 0 8px var(--amber)}
+.gridscroll{overflow-x:auto;border:1px solid var(--line);border-radius:10px}
+table{border-collapse:collapse;width:100%;font-family:var(--mono)}
+th,td{border:1px solid #1d2c32;padding:0;text-align:center;white-space:nowrap}
+th{background:#0e181d;font:600 .72rem var(--mono);color:var(--mut);padding:7px 8px;position:sticky;top:0}
+th.colhead{cursor:pointer}
+th.colhead.active{color:var(--cyan);background:#0c2422}
+td.depth{background:#0e181d;color:var(--mut);font-size:.74rem;padding:0 7px;text-align:right;position:sticky;left:0}
+td input{border:none;border-radius:0;text-align:center;padding:9px 2px;font-size:.92rem;width:60px;background:transparent}
+td.rowactive input{background:#241a05}
+td.colactive input{background:#0c1f1d}
+td.both input{background:#14241f}
+
+/* voice bar */
+.voicebar{position:fixed;left:0;right:0;bottom:0;background:linear-gradient(180deg,#10191e,#0a1014);
+  border-top:1px solid var(--line);padding:10px 12px calc(10px + env(safe-area-inset-bottom));z-index:30}
+.voicebar .inner{max-width:760px;margin:0 auto;display:flex;gap:10px;align-items:center}
+.mic{flex:0 0 auto;width:54px;height:54px;border-radius:50%;background:#1d2e37;display:grid;place-items:center;font-size:1.4rem}
+.mic.on{background:var(--red);animation:mglow 1.1s infinite}
+@keyframes mglow{50%{box-shadow:0 0 0 8px #ff525833}}
+.transcript{flex:1;min-width:0;font:500 .9rem var(--mono);color:var(--mut);overflow:hidden;
+  text-overflow:ellipsis;white-space:nowrap}
+.transcript b{color:var(--cyan)}
+
+/* alarm takeover */
+.alarm{position:fixed;inset:0;background:#1a0e00;z-index:100;display:none;flex-direction:column;
+  align-items:center;justify-content:center;text-align:center;padding:24px;animation:flash .8s infinite}
+.alarm.show{display:flex}
+@keyframes flash{50%{background:#3a1f00}}
+.alarm .big{font:800 4rem/1 var(--mono);color:var(--amber)}
+.alarm .sub{font-size:1.1rem;margin:14px 0 26px;color:var(--txt)}
+.seg{font-size:.66rem;color:var(--mut);letter-spacing:.18em;margin-top:18px}
+.toggle{display:flex;align-items:center;gap:8px;font-size:.85rem;color:var(--mut)}
+.sw{width:42px;height:24px;border-radius:12px;background:#26333a;position:relative;transition:.2s;flex:0 0 auto}
+.sw.on{background:var(--cyan)}
+.sw::after{content:"";position:absolute;width:18px;height:18px;border-radius:50%;background:#fff;top:3px;left:3px;transition:.2s}
+.sw.on::after{left:21px}
+.preset{display:flex;gap:8px;flex-wrap:wrap}
+.preset button{flex:1;min-width:140px;text-align:left;font-size:.82rem;line-height:1.3}
+.preset small{color:var(--mut);font-weight:400}
+</style>
+</head>
+<body>
+<div class="wrap">
+
+  <div class="row" style="justify-content:space-between">
+    <div><div class="eyebrow">Geo-Electric Field Log</div><h1>地下水検層アシスト</h1></div>
+    <button class="gho" id="btnSetup">設定</button>
+  </div>
+
+  <!-- ============ SETUP ============ -->
+  <section id="setup">
+    <div class="panel">
+      <div class="eyebrow" style="color:var(--amber)">測定法プリセット</div>
+      <div class="preset" style="margin-top:8px">
+        <button data-preset="natural">自然水位法<br><small>食塩投入直後〜180分 / 8〜10回</small></button>
+        <button data-preset="step">ステップ法<br><small>投入直後〜120分 / 6回</small></button>
+        <button data-preset="pump">汲上げ法<br><small>投入直後〜120分 / 6回</small></button>
+      </div>
+      <label style="margin-top:14px">測定タイミング（分・カンマ区切り）</label>
+      <input id="ivList" value="0,5,10,15,20,25,30,45,60,90,120,150,180">
+      <p class="note">食塩を溶かした時刻＝0分。上のプリセットで自動入力されます。</p>
+    </div>
+
+    <div class="panel">
+      <div class="eyebrow" style="color:var(--cyan)">深度設定（孔内水面以下）</div>
+      <div class="row" style="margin-top:8px">
+        <div class="field"><label>上端 (m)</label><input id="dTop" type="number" step="0.25" value="7.75"></div>
+        <div class="field"><label>下端 (m)</label><input id="dBot" type="number" step="0.25" value="16.25"></div>
+        <div class="field"><label>間隔 (m)</label>
+          <select id="dStep"><option>0.25</option><option>0.5</option><option>1.0</option></select>
+        </div>
+      </div>
+      <p class="note" id="rowCount"></p>
+    </div>
+
+    <div class="panel">
+      <div class="row" style="justify-content:space-between">
+        <div class="toggle"><div class="sw on" id="swWake"></div>画面を常時オン（最も確実）</div>
+      </div>
+      <div class="row" style="justify-content:space-between;margin-top:10px">
+        <div class="toggle"><div class="sw on" id="swAudioKeep"></div>ロック中も音で計測（バックグラウンド音源）</div>
+      </div>
+      <label style="margin-top:12px">音声入力の言語</label>
+      <select id="lang"><option value="ja-JP">日本語</option><option value="en-US">English（数字読み上げ）</option></select>
+      <button class="cy" style="margin-top:12px;width:100%" id="btnTestSound">🔊 アラーム音をテスト</button>
+      <p class="note">本番前に必ず音量・音をテストしてください。iPhoneはマナーモード解除＋音量最大推奨。</p>
+    </div>
+
+    <button class="pri" style="width:100%;font-size:1.1rem;padding:16px" id="btnStart">計測開始（食塩投入＝今）</button>
+    <p class="note" id="startedHint"></p>
+  </section>
+
+  <!-- ============ RUN ============ -->
+  <section id="run" class="hide">
+    <div class="panel">
+      <div class="statusgrid">
+        <div>
+          <div class="elabel">経過時間 / 開始 <span id="startClock" class="kbd"></span> <button class="gho" id="btnEditStart" style="padding:3px 8px;font-size:.7rem">修正</button></div>
+          <div class="elapsed" id="elapsed">00:00</div>
+          <div class="next" id="nextInfo"></div>
+        </div>
+        <svg class="ring" viewBox="0 0 100 100">
+          <circle cx="50" cy="50" r="44" fill="none" stroke="#1d2c32" stroke-width="8"/>
+          <circle id="ringFg" cx="50" cy="50" r="44" fill="none" stroke="var(--amber)" stroke-width="8"
+            stroke-linecap="round" stroke-dasharray="276" stroke-dashoffset="276" transform="rotate(-90 50 50)"/>
+          <text id="ringTxt" x="50" y="55" text-anchor="middle" font-size="15" fill="#e9f1f3"></text>
+        </svg>
+      </div>
+      <div class="chips" id="chips"></div>
+    </div>
+
+    <div class="panel">
+      <div class="row" style="justify-content:space-between;margin-bottom:8px">
+        <div class="eyebrow" style="color:var(--cyan)">水比抵抗 記録</div>
+        <div style="font-size:.78rem;color:var(--mut)">列＝測定時刻 / 行＝深度</div>
+      </div>
+      <div class="measure">
+        <div class="bore" id="bore"></div>
+        <div class="gridscroll"><table id="grid"></table></div>
+      </div>
+      <p class="note">列見出しをタップ＝入力対象。音声入力はその列に上から順に書き込みます。</p>
+    </div>
+
+    <div class="panel row" style="gap:8px">
+      <button class="gho" id="btnTest2">音テスト</button>
+      <button class="gho" id="btnCsv">CSV出力</button>
+      <button class="dn" id="btnReset">リセット</button>
+    </div>
+  </section>
+</div>
+
+<!-- voice bar -->
+<div class="voicebar hide" id="voicebar">
+  <div class="inner">
+    <div class="mic" id="mic">🎙️</div>
+    <div class="transcript" id="transcript">マイクをタップして読み上げ：「ゼロ点ゼロ九」…</div>
+    <button class="gho" id="modeBtn" style="padding:10px 10px">連続</button>
+    <button class="gho" id="btnUndo" style="padding:10px 12px">戻る</button>
+  </div>
+</div>
+
+<!-- alarm overlay -->
+<div class="alarm" id="alarm">
+  <div class="seg">▒ MEASUREMENT DUE ▒</div>
+  <div class="big" id="alarmMin">--</div>
+  <div class="sub" id="alarmSub">測定時刻です</div>
+  <button class="pri" style="font-size:1.2rem;padding:16px 40px" id="btnAck">確認（停止）</button>
+</div>
+
+<script>
+"use strict";
+const $=id=>document.getElementById(id);
+const LS="gwlog_v1";
+let S={ startMs:null, intervals:[0,5,10,15,20,25,30,45,60,90,120,150,180],
+  dTop:7.75,dBot:16.25,dStep:0.25, lang:"ja-JP", wake:true, audioKeep:true,
+  cols:[], depths:[], activeCol:0, activeRow:0 };
+
+/* ---------- persistence (guarded; works when file opened locally) ---------- */
+function save(){ try{localStorage.setItem(LS,JSON.stringify(S))}catch(e){} }
+function load(){ try{const v=localStorage.getItem(LS); if(v) Object.assign(S,JSON.parse(v));}catch(e){} }
+
+/* ---------- depth + columns ---------- */
+function buildDepths(){
+  S.depths=[]; let d=S.dTop; const n=Math.round((S.dBot-S.dTop)/S.dStep);
+  for(let i=0;i<=n;i++) S.depths.push(+(S.dTop+i*S.dStep).toFixed(3));
+}
+function buildCols(){
+  const keep={}; (S.cols||[]).forEach(c=>keep[c.key]=c.values||{});
+  S.cols=[{key:"BG",label:"BG",values:keep["BG"]||{}}];
+  S.intervals.forEach(m=>S.cols.push({key:String(m),label:m+"′",values:keep[String(m)]||{}}));
+}
+
+/* ====================== AUDIO ENGINE ====================== */
+let actx=null, master=null, keepOsc=null, silentEl=null, scheduled=[];
+function silentWavURL(){
+  const sr=8000,len=sr,buf=new ArrayBuffer(44+len*2),v=new DataView(buf);
+  const w=(o,s)=>{for(let i=0;i<s.length;i++)v.setUint8(o+i,s.charCodeAt(i))};
+  w(0,"RIFF");v.setUint32(4,36+len*2,true);w(8,"WAVE");w(12,"fmt ");
+  v.setUint32(16,16,true);v.setUint16(20,1,true);v.setUint16(22,1,true);
+  v.setUint32(24,sr,true);v.setUint32(28,sr*2,true);v.setUint16(32,2,true);v.setUint16(34,16,true);
+  w(36,"data");v.setUint32(40,len*2,true);
+  return URL.createObjectURL(new Blob([buf],{type:"audio/wav"}));
+}
+function initAudio(){
+  if(actx) return;
+  actx=new (window.AudioContext||window.webkitAudioContext)();
+  master=actx.createGain(); master.gain.value=0.9; master.connect(actx.destination);
+  // inaudible keep-alive oscillator -> keeps audio thread scheduling alive
+  keepOsc=actx.createOscillator(); const kg=actx.createGain();
+  kg.gain.value=0.0008; keepOsc.frequency.value=40; keepOsc.connect(kg); kg.connect(actx.destination);
+  keepOsc.start();
+  // looping silent media element -> keeps iOS background audio session alive when locked
+  if(S.audioKeep){
+    silentEl=new Audio(silentWavURL()); silentEl.loop=true; silentEl.volume=0.02;
+    silentEl.play().catch(()=>{});
+  }
+}
+function resumeAudio(){ if(actx&&actx.state==="suspended") actx.resume(); if(silentEl) silentEl.play().catch(()=>{}); }
+
+// one alarm = attention-grabbing beep cluster, scheduled on the precise audio clock
+function alarmAt(t){
+  if(!actx) return;
+  const seq=[[880,.0,.16],[1320,.18,.16],[880,.36,.16],[1320,.54,.16],
+            [988,.85,.22],[1480,1.12,.22],[988,1.39,.22],[1480,1.66,.30]];
+  seq.forEach(([f,off,dur])=>{
+    const o=actx.createOscillator(),g=actx.createGain();
+    o.type="square"; o.frequency.value=f;
+    g.gain.setValueAtTime(0,t+off);
+    g.gain.linearRampToValueAtTime(0.9,t+off+0.01);
+    g.gain.setValueAtTime(0.9,t+off+dur-0.03);
+    g.gain.linearRampToValueAtTime(0,t+off+dur);
+    o.connect(g); g.connect(master); o.start(t+off); o.stop(t+off+dur+0.02);
+    scheduled.push(o);
+  });
+}
+function clearScheduled(){ scheduled.forEach(o=>{try{o.stop()}catch(e){}}); scheduled=[]; }
+// pre-schedule every future interval on the audio clock (fires even if JS thread frozen / screen locked)
+function scheduleAll(){
+  if(!actx) return; clearScheduled();
+  const nowMs=Date.now(), now=actx.currentTime;
+  S.intervals.forEach(m=>{
+    const dt=(S.startMs+m*60000-nowMs)/1000;
+    if(dt>0.3) alarmAt(now+dt);
+  });
+}
+
+/* foreground repeating reminder until acknowledged */
+let remindTimer=null;
+function startReminder(){ stopReminder(); remindTimer=setInterval(()=>{resumeAudio(); alarmAt(actx.currentTime+0.02);},9000); }
+function stopReminder(){ if(remindTimer){clearInterval(remindTimer);remindTimer=null;} }
+
+/* ====================== WAKE LOCK ====================== */
+let wl=null;
+async function reqWake(){ if(!S.wake) return; try{wl=await navigator.wakeLock.request("screen");}catch(e){} }
+document.addEventListener("visibilitychange",()=>{ if(document.visibilityState==="visible"){resumeAudio(); reqWake(); refreshAll();} });
+
+/* ====================== NOTIFY / VIBRATE ====================== */
+function notify(min){
+  try{ if(window.Notification&&Notification.permission==="granted")
+    new Notification("地下水検層：測定時刻", {body:min+"分後の測定。水面以下25cm間隔で水比抵抗を記録。", tag:"gw"+min});
+  }catch(e){}
+  if(navigator.vibrate) navigator.vibrate([400,150,400,150,600]);
+}
+
+/* ====================== TICKER ====================== */
+let fired={}, dueMin=null;
+function tick(){
+  if(S.startMs==null) return;
+  const el=(Date.now()-S.startMs)/1000;
+  const mm=Math.floor(el/60), ss=Math.floor(el%60);
+  $("elapsed").textContent=String(mm).padStart(2,"0")+":"+String(ss).padStart(2,"0");
+  // next + ring
+  let next=null,prev=0;
+  for(const m of S.intervals){ const tt=m*60; if(tt>el){next=m;break;} prev=m; }
+  if(next!=null){
+    const rem=next*60-el, span=(next-prev)*60||1, frac=Math.max(0,Math.min(1,rem/span));
+    $("ringFg").style.strokeDashoffset=276*(1-frac);
+    $("ringTxt").textContent=fmtRem(rem);
+    $("nextInfo").textContent="次："+next+"分（残り"+fmtRem(rem)+"）";
+  }else{
+    $("ringFg").style.strokeDashoffset=0; $("ringTxt").textContent="終了"; $("nextInfo").textContent="全測定 完了";
+  }
+  // fire detection (within window, not already fired)
+  for(const m of S.intervals){
+    const tt=m*60;
+    if(el>=tt && !fired[m]){ fired[m]=true; onDue(m); }
+  }
+  renderChips();
+}
+function fmtRem(s){ s=Math.max(0,Math.round(s)); const m=Math.floor(s/60); return m>0? m+"′"+String(s%60).padStart(2,"0"):s+"″"; }
+function onDue(m){
+  dueMin=m; resumeAudio();
+  // audio first beep already pre-scheduled; add notify+vibrate+visual+repeat
+  notify(m);
+  // auto-switch active column to this time & reset depth pointer
+  const ci=S.cols.findIndex(c=>c.key===String(m)); if(ci>=0){S.activeCol=ci; S.activeRow=0; renderGrid();}
+  showAlarm(m);
+  startReminder();
+}
+function showAlarm(m){ $("alarmMin").textContent=m+"分"; $("alarm").classList.add("show"); }
+$("btnAck").onclick=()=>{ $("alarm").classList.remove("show"); stopReminder(); clearScheduledPast(); };
+function clearScheduledPast(){ /* keep future scheduled tones intact */ }
+
+/* ====================== EVENT CHIPS ====================== */
+function renderChips(){
+  const el=(Date.now()-S.startMs)/1000;
+  $("chips").innerHTML=S.intervals.map(m=>{
+    const due=fired[m] && dueMin===m && $("alarm").classList.contains("show");
+    let cls="chip"; if(el>=m*60-1){cls+=fired[m]?" done":""} if(due)cls+=" due";
+    if(S.cols[S.activeCol]&&S.cols[S.activeCol].key===String(m))cls+=" active";
+    return `<div class="${cls}" data-m="${m}">${m}′</div>`;
+  }).join("");
+  $("chips").querySelectorAll(".chip").forEach(c=>c.onclick=()=>{
+    const ci=S.cols.findIndex(x=>x.key===c.dataset.m); if(ci>=0){S.activeCol=ci;S.activeRow=0;renderGrid();renderChips();}
+  });
+}
+
+/* ====================== GRID + BOREHOLE ====================== */
+function renderGrid(){
+  const t=$("grid");
+  let h="<tr><th>深度m</th>"+S.cols.map((c,i)=>
+    `<th class="colhead${i===S.activeCol?' active':''}" data-ci="${i}">${c.label}</th>`).join("")+"</tr>";
+  S.depths.forEach((d,ri)=>{
+    h+=`<tr><td class="depth">${d.toFixed(2)}</td>`+S.cols.map((c,ci)=>{
+      const ra=ci===S.activeCol&&ri===S.activeRow, ca=ci===S.activeCol;
+      const cls=ra?"both":(ca?"colactive":(ri===S.activeRow?"rowactive":""));
+      const val=c.values[ri]??"";
+      return `<td class="${cls}"><input inputmode="decimal" data-ci="${ci}" data-ri="${ri}" value="${val}"></td>`;
+    }).join("")+"</tr>";
+  });
+  t.innerHTML=h;
+  t.querySelectorAll("th.colhead").forEach(th=>th.onclick=()=>{S.activeCol=+th.dataset.ci;S.activeRow=0;renderGrid();renderChips();});
+  t.querySelectorAll("input").forEach(inp=>{
+    inp.onfocus=()=>{S.activeCol=+inp.dataset.ci;S.activeRow=+inp.dataset.ri;renderGrid();renderBore();};
+    inp.onchange=()=>{const ci=+inp.dataset.ci,ri=+inp.dataset.ri,v=inp.value.trim();
+      if(v==="")delete S.cols[ci].values[ri]; else S.cols[ci].values[ri]=v; save();};
+  });
+  renderBore();
+}
+function renderBore(){
+  const b=$("bore"); const H=Math.max(260,S.depths.length*22); b.style.height=H+"px";
+  const n=S.depths.length;
+  let h=`<div class="water" style="height:14px"></div>`;
+  S.depths.forEach((d,i)=>{ const y=(i/(n-1||1))*(H-12)+6;
+    if(i%(S.dStep<0.5?4:2)===0||i===n-1) h+=`<div class="tick" style="top:${y}px">${d.toFixed(1)}</div>`; });
+  const py=(S.activeRow/(n-1||1))*(H-12)+6;
+  h+=`<div class="ptr" style="top:${py}px"></div>`;
+  b.innerHTML=h;
+}
+
+/* ====================== VOICE ====================== */
+let rec=null, listening=false, recRunning=false, restartT=null, lastStart=0, singleShot=false;
+const JPMAP={'ゼロ':'0','ぜろ':'0','零':'0','れい':'0','マル':'0','まる':'0'};
+// ordered longest-first so 7(しち) beats 4(し), 9(きゅう) beats nothing, etc.
+const NUMMAP=[
+  [/てん|テン|点|・|ぽいんと|ポイント|\bpoint\b/g,'.'],
+  [/ぜろ|ゼロ|れい|レイ|まる|マル|零|〇/g,'0'],
+  [/きゅう|キュウ|きゅー|キュー|くう|クー|九/g,'9'],
+  [/はち|ハチ|八/g,'8'],
+  [/しち|シチ|なな|ナナ|七/g,'7'],
+  [/ろく|ロク|六/g,'6'],
+  [/ごう|ゴウ|ごー|ゴー|ご|ゴ|五/g,'5'],
+  [/よん|ヨン|よー|ヨー|し|シ|四/g,'4'],
+  [/さん|サン|さーん|サーン|三/g,'3'],
+  [/にー|ニー|に|ニ|二/g,'2'],
+  [/いち|イチ|ひと|ヒト|一/g,'1'],
+  [/zero/g,'0'],[/one/g,'1'],[/two/g,'2'],[/three/g,'3'],[/four/g,'4'],
+  [/five/g,'5'],[/six/g,'6'],[/seven/g,'7'],[/eight/g,'8'],[/nine/g,'9'],
+];
+function normalizeNum(t){
+  t=t.replace(/[０-９．]/g,c=>String.fromCharCode(c.charCodeAt(0)-0xFEE0)).toLowerCase();
+  for(const [re,d] of NUMMAP) t=t.replace(re,d);
+  return t;
+}
+function extractNums(t){ return (normalizeNum(t).match(/\d+(?:\.\d+)?/g)||[]).filter(s=>!isNaN(Number(s))); }
+function isCmd(t,arr){ return arr.some(k=>t.includes(k)); }
+
+// short confirmation tones (independent of alarm gain)
+function blip(f,dur,vol){ if(!actx)return; const o=actx.createOscillator(),g=actx.createGain(),t=actx.currentTime;
+  o.type="sine"; o.frequency.value=f; g.gain.setValueAtTime(0,t); g.gain.linearRampToValueAtTime(vol,t+0.008);
+  g.gain.exponentialRampToValueAtTime(0.0001,t+dur); o.connect(g); g.connect(actx.destination); o.start(t); o.stop(t+dur+0.02); }
+function okTone(){ blip(1250,0.07,0.32); }
+function missTone(){ blip(280,0.20,0.4); }
+
+function fillNext(v){
+  if(S.activeRow>=S.depths.length){ flash("列は埋まりました"); missTone(); return false; }
+  const d=S.depths[S.activeRow];
+  S.cols[S.activeCol].values[S.activeRow]=String(v);
+  S.activeRow++; save(); renderGrid(); okTone();
+  const nd=S.activeRow<S.depths.length? S.depths[S.activeRow].toFixed(2)+"m":"完了";
+  $("transcript").innerHTML=`<b>✓ ${v}</b> → ${d.toFixed(2)}m　次→${nd}`;
+  return true;
+}
+function undoLast(){ if(S.activeRow>0){S.activeRow--; delete S.cols[S.activeCol].values[S.activeRow]; save(); renderGrid();} }
+
+function setupRec(){
+  const SR=window.SpeechRecognition||window.webkitSpeechRecognition;
+  if(!SR){ $("transcript").textContent="この端末は音声認識に非対応。手入力してください。"; return false; }
+  rec=new SR(); rec.lang=S.lang; rec.continuous=!singleShot; rec.interimResults=true;
+  rec.onstart=()=>{ recRunning=true; };
+  rec.onresult=e=>{
+    let interim="", gotFinal=false;
+    for(let i=e.resultIndex;i<e.results.length;i++){
+      const r=e.results[i], txt=r[0].transcript;
+      if(r.isFinal){
+        gotFinal=true;
+        const low=txt.toLowerCase();
+        if(isCmd(low,['戻る','もどる','back','取り消し'])){ undoLast(); blip(700,0.08,0.3); continue; }
+        if(isCmd(low,['スキップ','次','つぎ','skip'])){ if(S.activeRow<S.depths.length)S.activeRow++; renderGrid(); blip(900,0.06,0.25); continue; }
+        if(isCmd(low,['クリア','clear'])){ S.cols[S.activeCol].values={}; S.activeRow=0; save(); renderGrid(); continue; }
+        const nums=extractNums(txt);
+        if(nums.length) nums.forEach(fillNext);
+        else { missTone(); $("transcript").textContent="認識できず：もう一度 «"+txt+"»"; }
+      } else interim+=txt;
+    }
+    if(interim) $("transcript").innerHTML="認識中… <b>"+interim+"</b>";
+    if(gotFinal && singleShot){ listening=false; $("mic").classList.remove("on"); try{rec.stop();}catch(e){} }
+  };
+  rec.onend=()=>{
+    recRunning=false;
+    if(!listening) return;
+    // brief debounce avoids a tight restart/error loop; on a permissioned https origin this does not re-prompt
+    clearTimeout(restartT);
+    restartT=setTimeout(()=>{ if(listening && !recRunning){ try{rec.start(); lastStart=Date.now();}catch(e){} } }, 300);
+  };
+  rec.onerror=ev=>{
+    if(ev.error==="not-allowed"||ev.error==="service-not-allowed"){
+      listening=false; recRunning=false; $("mic").classList.remove("on");
+      $("transcript").textContent="マイク不許可。下記の手順で「許可」に設定してください。";
+    }
+    // no-speech / aborted / network → onend handles restart
+  };
+  return true;
+}
+function startRec(){ if(recRunning)return; try{ rec.start(); lastStart=Date.now(); }catch(e){} }
+$("mic").onclick=()=>{
+  if(!rec && !setupRec()) return;
+  listening=!listening;
+  if(listening){ initAudio(); resumeAudio(); $("mic").classList.add("on"); startRec(); $("transcript").textContent=singleShot?"1値だけ読み上げてください…":"読み上げてください…"; }
+  else{ $("mic").classList.remove("on"); clearTimeout(restartT); try{rec.stop();}catch(e){} }
+};
+$("modeBtn").onclick=()=>{
+  singleShot=!singleShot;
+  $("modeBtn").textContent= singleShot? "1値" : "連続";
+  if(rec){ rec.continuous=!singleShot; }
+  flash(singleShot? "1値モード：1回の発声ごとに自動停止" : "連続モード");
+};
+$("btnUndo").onclick=undoLast;
+function flash(msg){ $("transcript").textContent=msg; }
+if(location.protocol==="file:"){
+  $("transcript").innerHTML='⚠ ローカルファイル(file://)では毎回マイク許可を求められ音声入力できません。httpsで開いてください。';
+  $("mic").style.opacity=.5;
+}
+
+/* ====================== SETUP ACTIONS ====================== */
+const PRESETS={ natural:"0,5,10,15,20,25,30,45,60,90,120,150,180,180".replace(/,180$/,""),
+  step:"0,15,30,60,90,120", pump:"0,10,20,40,80,120" };
+document.querySelectorAll("[data-preset]").forEach(b=>b.onclick=()=>{ $("ivList").value=PRESETS[b.dataset.preset]; });
+function readSetup(){
+  S.intervals=[...new Set($("ivList").value.split(/[,\s、]+/).map(x=>parseFloat(x)).filter(x=>!isNaN(x)))].sort((a,b)=>a-b);
+  S.dTop=parseFloat($("dTop").value); S.dBot=parseFloat($("dBot").value); S.dStep=parseFloat($("dStep").value);
+  S.lang=$("lang").value; if(rec)rec.lang=S.lang;
+}
+function updRowCount(){ const n=Math.round((parseFloat($("dBot").value)-parseFloat($("dTop").value))/parseFloat($("dStep").value))+1;
+  $("rowCount").textContent= (isFinite(n)&&n>0)? n+" 深度ポイント": "深度設定を確認してください"; }
+["dTop","dBot","dStep"].forEach(id=>$(id).oninput=updRowCount);
+$("swWake").onclick=e=>{S.wake=!S.wake; e.target.classList.toggle("on",S.wake);};
+$("swAudioKeep").onclick=e=>{S.audioKeep=!S.audioKeep; e.target.classList.toggle("on",S.audioKeep);};
+$("btnTestSound").onclick=()=>{ initAudio(); resumeAudio(); alarmAt(actx.currentTime+0.05); };
+
+$("btnStart").onclick=()=>{
+  readSetup(); if(!(S.intervals.length&&S.dBot>S.dTop&&S.dStep>0)){alert("設定を確認してください");return;}
+  buildDepths(); buildCols();
+  initAudio(); resumeAudio();
+  if(window.Notification&&Notification.permission==="default") Notification.requestPermission();
+  reqWake();
+  S.startMs=Date.now(); fired={}; dueMin=null;
+  scheduleAll();
+  $("setup").classList.add("hide"); $("run").classList.remove("hide"); $("voicebar").classList.remove("hide");
+  $("startClock").textContent=new Date(S.startMs).toLocaleTimeString("ja-JP");
+  S.activeCol=0; S.activeRow=0;
+  renderGrid(); renderChips(); save(); refreshAll();
+};
+$("btnSetup").onclick=()=>{ $("setup").classList.remove("hide"); $("run").classList.add("hide"); $("voicebar").classList.add("hide"); updRowCount(); };
+$("btnEditStart").onclick=()=>{
+  const cur=new Date(S.startMs).toLocaleTimeString("ja-JP",{hour12:false});
+  const v=prompt("食塩投入時刻 HH:MM:SS",cur); if(!v)return;
+  const p=v.split(":").map(Number); if(p.length<2||p.some(isNaN))return;
+  const d=new Date(); d.setHours(p[0],p[1],p[2]||0,0); S.startMs=d.getTime();
+  fired={}; dueMin=null; scheduleAll(); $("startClock").textContent=new Date(S.startMs).toLocaleTimeString("ja-JP"); save();
+};
+$("btnTest2").onclick=()=>{ initAudio(); resumeAudio(); alarmAt(actx.currentTime+0.05); };
+$("btnReset").onclick=()=>{ if(!confirm("全データを消去して設定に戻りますか？"))return;
+  try{localStorage.removeItem(LS)}catch(e){} location.reload(); };
+
+$("btnCsv").onclick=()=>{
+  let rows=[["depth_m","BG",...S.intervals.map(m=>m+"min")]];
+  S.depths.forEach((d,ri)=>rows.push([d.toFixed(2),...S.cols.map(c=>c.values[ri]??"")]));
+  const csv="\uFEFF"+rows.map(r=>r.join(",")).join("\n");
+  const url=URL.createObjectURL(new Blob([csv],{type:"text/csv"}));
+  const a=document.createElement("a"); a.href=url;
+  a.download="検層_"+new Date().toISOString().slice(0,16).replace(/[:T]/g,"")+".csv"; a.click();
+};
+
+/* ====================== LOOP ====================== */
+function refreshAll(){ if(S.startMs!=null){ renderGrid(); renderChips(); } }
+setInterval(()=>{ if(S.startMs!=null && !$("run").classList.contains("hide")) tick(); },500);
+document.addEventListener("touchstart",resumeAudio,{passive:true});
+
+/* ====================== BOOT ====================== */
+load();
+$("ivList").value=S.intervals.join(",");
+$("dTop").value=S.dTop; $("dBot").value=S.dBot; $("dStep").value=S.dStep; $("lang").value=S.lang;
+$("swWake").classList.toggle("on",S.wake); $("swAudioKeep").classList.toggle("on",S.audioKeep);
+updRowCount();
+if(S.startMs!=null){ // resume an in-progress session
+  buildDepths(); buildCols();
+  $("setup").classList.add("hide"); $("run").classList.remove("hide"); $("voicebar").classList.remove("hide");
+  $("startClock").textContent=new Date(S.startMs).toLocaleTimeString("ja-JP");
+  // re-arm audio on first interaction
+  const arm=()=>{initAudio();resumeAudio();reqWake();scheduleAll();document.removeEventListener("click",arm);};
+  document.addEventListener("click",arm);
+  // mark already-elapsed intervals as fired (no retro-alarm)
+  const el=(Date.now()-S.startMs)/1000; S.intervals.forEach(m=>{if(el>=m*60)fired[m]=true;});
+  renderGrid(); renderChips();
+}
+</script>
+</body>
+</html>
